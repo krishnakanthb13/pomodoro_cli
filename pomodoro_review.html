@@ -15,21 +15,23 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
     <title>Pomodoro Reviewer</title>
     <link rel="icon"
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍅</text></svg>">
-    <!-- Tailwind CSS -->
+    <!-- Tailwind CSS (no typography plugin: the hand-written prose CSS
+         below already styles .prose-invert; adding the plugin would
+         fight those rules) -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- React and ReactDOM -->
-    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
-    <!-- Babel -->
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <!-- Marked for Markdown rendering -->
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <!-- DOMPurify for XSS protection -->
+    <!-- React and ReactDOM (pinned production builds) -->
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel (pinned) -->
+    <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+    <!-- Lucide Icons (pinned, not @latest) -->
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+    <!-- Marked for Markdown rendering (pinned) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+    <!-- DOMPurify for sanitizing HTML (pinned) -->
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js"></script>
     <!-- Chart.js for productivity graphs -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 
     <style>
         body {
@@ -449,44 +451,63 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
 
     <script type="text/babel">
         // Main application script for Pomodoro Reviewer
-        // Lucide Icons wrapper - optimized to run createIcons only once per icon update
-        // Lucide Icons wrapper - React Safe Version
-        // Uses innerHTML to avoid conflict between React VDOM and Lucide DOM replacement
+
+        var rootEl = document.getElementById('root');
+        if (typeof React === 'undefined' || typeof ReactDOM === 'undefined') {
+            rootEl.innerHTML = '<div style="padding:2rem;color:#fca5a5;font-family:sans-serif">'
+                + 'Failed to load the viewer libraries (React/ReactDOM) from the CDN. '
+                + 'Check your internet connection and reload the page.</div>';
+            throw new Error('React/ReactDOM failed to load');
+        }
+
+        const MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"];
+
+        // localStorage can throw (private mode, quota, disabled storage).
+        // Never let that crash rendering or a successful fetch.
+        const storeGet = (key) => {
+            try { return localStorage.getItem(key); } catch (e) { return null; }
+        };
+        const storeSet = (key, value) => {
+            try { localStorage.setItem(key, value); return true; } catch (e) { return false; }
+        };
+        const storeDel = (key) => {
+            try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+        };
+        // Lucide Icons wrapper. NEVER call lucide.createIcons() on
+        // React-managed nodes: it replaces <i> with <svg> in place, and
+        // React then crashes with "removeChild" NotFoundError when the
+        // node unmounts (blank page). React owns the <span>; the effect
+        // manages the span's contents via lucide.createElement instead.
         const Icon = ({ name, className }) => {
             const ref = React.useRef(null);
-
             React.useEffect(() => {
-                if (!ref.current) return;
-
-                // Convert kebab-case (e.g. "arrow-left") to PascalCase ("ArrowLeft")
-                const camelName = name
-                    .split('-')
-                    .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-                    .join('');
-
-                const iconDef = lucide.icons[camelName];
-
-                if (iconDef) {
-                    // Clean up previous icon
-                    ref.current.innerHTML = '';
-
-                    // Create SVG element using Lucide's createElement
-                    // This is required for newer versions where .toSvg() was removed from icon objects
-                    const svgElement = lucide.createElement(iconDef);
-
-                    // Add custom classes
-                    if (className) {
-                        const existingClass = svgElement.getAttribute('class') || '';
-                        svgElement.setAttribute('class', `${existingClass} ${className}`.trim());
+                const el = ref.current;
+                if (!el) return;
+                el.innerHTML = '';
+                const lucide = window.lucide;
+                if (lucide && lucide.icons && lucide.createElement) {
+                    const pascal = name.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('');
+                    const node = lucide.icons[pascal];
+                    if (node) {
+                        const svg = lucide.createElement(node);
+                        if (className) {
+                            const existing = svg.getAttribute('class') || '';
+                            svg.setAttribute('class', `${existing} ${className}`.trim());
+                        }
+                        el.appendChild(svg);
                     }
-
-                    ref.current.appendChild(svgElement);
-                } else {
-                    console.warn(`Icon not found: ${name} (tried ${camelName})`);
                 }
+                if (!el.firstChild && lucide && lucide.createIcons) {
+                    const i = document.createElement('i');
+                    i.setAttribute('data-lucide', name);
+                    if (className) i.setAttribute('class', className);
+                    el.appendChild(i);
+                    lucide.createIcons();
+                }
+                return () => { el.innerHTML = ''; };
             }, [name, className]);
-
-            return <span ref={ref} className="inline-flex items-center justify-center" />;
+            return <span ref={ref} className="inline-flex" aria-hidden="true"></span>;
         };
 
         const Clock = ({ className }) => <Icon name="clock" className={className} />;
@@ -496,6 +517,7 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
         const Sparkles = ({ className }) => <Icon name="sparkles" className={className} />;
         const Key = ({ className }) => <Icon name="key" className={className} />;
         const X = ({ className }) => <Icon name="x" className={className} />;
+        const Trash = ({ className }) => <Icon name="trash-2" className={className} />;
         const BarChart3 = ({ className }) => <Icon name="bar-chart-3" className={className} />;
         const Flame = ({ className }) => <Icon name="flame" className={className} />;
         const TrendingUp = ({ className }) => <Icon name="trending-up" className={className} />;
@@ -601,6 +623,18 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
             return <canvas ref={canvasRef} />;
         };
 
+        // Render markdown safely with DOMPurify. Defined at module level so
+        // it does not remount (losing state/focus) on every parent render.
+        const Markdown = ({ content }) => {
+            if (typeof window.marked === 'undefined' || typeof window.DOMPurify === 'undefined') {
+                return <pre style={{ whiteSpace: 'pre-wrap' }}>{content}</pre>;
+            }
+            const sanitizedHtml = window.DOMPurify.sanitize(window.marked.parse(content || '', { breaks: true }));
+            return (
+                <div className="prose prose-invert prose-sm max-w-none break-words" dangerouslySetInnerHTML={{ __html: sanitizedHtml }} />
+            );
+        };
+
         const TimeTracker = () => {
             const [entries, setEntries] = React.useState([]);
             const [view, setView] = React.useState('loading');
@@ -610,7 +644,7 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
             const [loadingError, setLoadingError] = React.useState(null);
 
             // Gemini State
-            const [apiKey, setApiKey] = React.useState(localStorage.getItem('gemini_api_key') || '');
+            const [apiKey, setApiKey] = React.useState(storeGet('gemini_api_key') || '');
             const [showKeyInput, setShowKeyInput] = React.useState(false);
             const [isGenerating, setIsGenerating] = React.useState(false);
             const [summaries, setSummaries] = React.useState({}); // Changed from single summary to dictionary
@@ -650,13 +684,13 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
 
             const saveApiKey = (key) => {
                 setApiKey(key);
-                localStorage.setItem('gemini_api_key', key);
+                storeSet('gemini_api_key', key);
                 setShowKeyInput(false);
             };
 
             const loadData = async () => {
                 // Load summaries from cache
-                const cachedSummaries = localStorage.getItem('pomodoro_summaries');
+                const cachedSummaries = storeGet('pomodoro_summaries');
                 if (cachedSummaries) {
                     try {
                         setSummaries(JSON.parse(cachedSummaries));
@@ -666,7 +700,7 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
                 }
 
                 // Try LocalStorage first
-                const cachedData = localStorage.getItem('pomodoro_data');
+                const cachedData = storeGet('pomodoro_data');
                 if (cachedData) {
                     console.log("Loaded from cache");
                     parseFileContent(cachedData);
@@ -682,7 +716,7 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
                         // Update cache if different? Or just always update.
                         if (text !== cachedData) {
                             console.log("New data found, updating...");
-                            localStorage.setItem('pomodoro_data', text);
+                            storeSet('pomodoro_data', text);
                             parseFileContent(text);
                         }
                     } else {
@@ -707,9 +741,10 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
 
                 const grouped = {};
                 uniqueDates.forEach(date => {
-                    const dateObj = new Date(date);
-                    const year = dateObj.getFullYear();
-                    const month = dateObj.toLocaleString('en-US', { month: 'long' });
+                    // Slice the YYYY-MM-DD string: new Date(date) is UTC
+                    // midnight and shifts month/year in local timezones.
+                    const year = date.slice(0, 4);
+                    const month = MONTH_NAMES[parseInt(date.slice(5, 7), 10) - 1] || 'Unknown Month';
 
                     if (!grouped[year]) {
                         grouped[year] = {};
@@ -981,12 +1016,12 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
                 const newEntry = `Date: ${dateStr}\n\n${summaryText}${separator}`;
 
                 // Get existing log or start empty
-                let currentLog = localStorage.getItem('pomodoro_ai_log') || "";
+                let currentLog = storeGet('pomodoro_ai_log') || "";
 
                 // Avoid rewriting if it looks like the last entry is the same (simple check)
                 if (!currentLog.includes(newEntry.trim())) {
                     currentLog += newEntry;
-                    localStorage.setItem('pomodoro_ai_log', currentLog);
+                    storeSet('pomodoro_ai_log', currentLog);
                     // downloadAiLog(currentLog); // Auto-download removed
                 } else {
                     // It exists, maybe just update the file anyway so user gets latest
@@ -1036,7 +1071,7 @@ Outputs: Renders interactive UI with entry lists, date navigation, AI summary di
 
             // CONFIGURATION: Model and Prompt
             const AI_CONFIG = {
-                model: "gemma-3-27b-it", // Updated to use the requested model
+                model: "gemma-4-26b-a4b-it", // gemma-3-27b-it returned 404 for current keys (verified in Chat Reviewer)
                 // You can customize the system instruction equivalent here
                 basePrompt: `Analyze these time tracking entries and provide a concise summary of the day.
 Focus on:
@@ -1051,6 +1086,8 @@ Use professional but encouraging tone and provide points.`,
                     setShowKeyInput(true);
                     return;
                 }
+
+                if (isGenerating) return;
 
                 setIsGenerating(true);
                 // setSummary(null); // Don't clear immediately, allows invalidation visual if needed, but for now just overwrite on success
@@ -1095,11 +1132,17 @@ Use professional but encouraging tone and provide points.`,
                         throw new Error("No response generated. The model might not support this region or input.");
                     }
 
-                    const text = data.candidates[0].content.parts[0].text;
-                    // Update summaries state
-                    const newSummaries = { ...summaries, [dateStr]: text };
-                    setSummaries(newSummaries);
-                    localStorage.setItem('pomodoro_summaries', JSON.stringify(newSummaries));
+                    const textPart = (data.candidates[0].content.parts || []).find(p => typeof p.text === 'string' && p.text);
+                    if (!textPart) throw new Error("No response generated.");
+                    const text = textPart.text;
+                    // Update summaries state (functional update: the
+                    // `summaries` closure can be stale if two summaries
+                    // are generated back to back)
+                    setSummaries(prev => {
+                        const next = { ...prev, [dateStr]: text };
+                        storeSet('pomodoro_summaries', JSON.stringify(next));
+                        return next;
+                    });
 
                     // Append to AI Log
                     saveToAiLog(dateStr, text);
@@ -1117,7 +1160,7 @@ Use professional but encouraging tone and provide points.`,
 
                 try {
                     const text = await file.text();
-                    localStorage.setItem('pomodoro_data', text); // Save to cache
+                    storeSet('pomodoro_data', text); // Save to cache
                     parseFileContent(text);
                     setView('overview');
                 } catch (error) {
@@ -1132,7 +1175,11 @@ Use professional but encouraging tone and provide points.`,
             };
 
             const formatDate = (dateStr) => {
-                const date = new Date(dateStr);
+                // Build a local date from the parts: new Date('YYYY-MM-DD')
+                // is UTC midnight and renders as the previous day in
+                // western-hemisphere timezones.
+                const [y, m, d] = String(dateStr).split('-').map(Number);
+                const date = new Date(y, (m || 1) - 1, d || 1);
                 return date.toLocaleDateString('en-US', {
                     weekday: 'long',
                     year: 'numeric',
@@ -1141,29 +1188,25 @@ Use professional but encouraging tone and provide points.`,
                 });
             };
 
-            const getEntriesForDate = (dateStr) => {
-                return entries.filter(entry => {
-                    const entryDate = new Date(entry.timestamp).toISOString().split('T')[0];
-                    return entryDate === dateStr;
+            // One grouping pass (was O(dates x entries) via filter per date per render).
+            const entriesByDate = React.useMemo(() => {
+                const map = {};
+                entries.forEach(entry => {
+                    const key = new Date(entry.timestamp).toISOString().split('T')[0];
+                    if (!map[key]) map[key] = [];
+                    map[key].push(entry);
                 });
-            };
+                return map;
+            }, [entries]);
+
+            const getEntriesForDate = (dateStr) => entriesByDate[dateStr] || [];
 
             const handleDateSelect = (dateStr) => {
                 setSelectedDate(dateStr);
+                setIsSummaryCollapsed(false);
                 // setSummary(null); // Removed: Do not clear summary on nav
                 setView('details'); // Explicitly switch to details view
                 window.scrollTo(0, 0);
-            };
-
-            // render markdown with XSS protection via DOMPurify
-            const Markdown = ({ content }) => {
-                const sanitizedHtml = React.useMemo(() => {
-                    const rawHtml = marked.parse(content || '');
-                    return DOMPurify.sanitize(rawHtml);
-                }, [content]);
-                return (
-                    <div className="prose prose-invert prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: sanitizedHtml }} />
-                );
             };
 
             // Loading view
@@ -1250,7 +1293,7 @@ Use professional but encouraging tone and provide points.`,
                                     </button>
                                     <button
                                         onClick={() => {
-                                            const log = localStorage.getItem('pomodoro_ai_log');
+                                            const log = storeGet('pomodoro_ai_log');
                                             if (log) downloadAiLog(log);
                                             else alert("No AI logs saved yet.");
                                         }}
@@ -1259,6 +1302,23 @@ Use professional but encouraging tone and provide points.`,
                                     >
                                         <Upload className="w-3 h-3 mr-1" />
                                         Save AI Log
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            if (confirm('Clear all cached data? This will remove saved summaries and log data.')) {
+                                                storeDel('pomodoro_data');
+                                                storeDel('pomodoro_summaries');
+                                                storeDel('pomodoro_ai_log');
+                                                setSummaries({});
+                                                setEntries([]);
+                                                setView('upload');
+                                            }
+                                        }}
+                                        className="text-gray-500 hover:text-red-400 text-xs flex items-center"
+                                        title="Clear All Cache"
+                                    >
+                                        <Trash className="w-3 h-3 mr-1" />
+                                        Clear Cache
                                     </button>
                                 </div>
                             </div>
@@ -1926,7 +1986,7 @@ Use professional but encouraging tone and provide points.`,
             }
         }
 
-        const root = ReactDOM.createRoot(document.getElementById('root'));
+        const root = ReactDOM.createRoot(rootEl);
         root.render(
             <ErrorBoundary>
                 <TimeTracker />

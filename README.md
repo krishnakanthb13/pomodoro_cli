@@ -33,6 +33,9 @@ A high-performance, keyboard-centric Pomodoro timer designed for developers and 
 - **Collapsible Summary**: Toggle Daily Summary visibility with an animated chevron button for focused review.
 - **Collapsible Date Navigation**: Year and month sections collapse/expand individually with smooth animations for organized browsing.
 - **Quick List Controls**: Collapse All/Expand All buttons for instant date list management.
+- **Clear Cache**: One-click wipe of the reviewer's cached data, summaries, and AI log from browser storage (details view).
+- **Current Summary Model**: Daily AI summaries use `gemma-4-26b-a4b-it` (verified working; the older `gemma-3-27b-it` returns 404 for current keys).
+- **Hardened Reviewer Runtime**: The Review Report Viewer (`pomodoro_review.html`) now pins its CDN libraries to production builds (React, Babel, Lucide, marked, DOMPurify, Chart.js), uses React-safe icons and safe browser-storage wrappers, and shows an error-boundary / CDN-load message instead of a blank page if something fails. Its hand-written prose CSS is kept instead of the Tailwind typography plugin, and the Pomodoro-specific analytics (focus-time stats, streaks, heatmap, activity chart) remain unique to this reviewer.
 - **Icon-Enhanced Navigation**: All navigation buttons include relevant icons for better visual clarity.
 - **Unified Page Layout**: Consistent width and padding across all views for a professional appearance.
 - **Enhanced Visibility**: Themes now use bright color variants to ensure perfect readability on dark terminal backgrounds.
